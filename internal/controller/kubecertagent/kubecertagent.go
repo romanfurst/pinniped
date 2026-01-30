@@ -282,6 +282,18 @@ func (c *agentController) Sync(ctx controllerlib.Context) error {
 		return fmt.Errorf("could not get CredentialIssuer to update: %w", err)
 	}
 
+	// If ImpersonationProxy is enforced by property, don't try to lookup for kube-controller-manager Pods
+	if credIssuer.Spec.ImpersonationProxy.Mode == "enabled" {
+		c.log.Debug("Fallback right into ImpersonationProxy strategy")
+		return issuerconfig.Update(ctx.Context, c.client.PinnipedConcierge, credIssuer, conciergeconfigv1alpha1.CredentialIssuerStrategy{
+			Type:           conciergeconfigv1alpha1.KubeClusterSigningCertificateStrategyType,
+			Status:         conciergeconfigv1alpha1.SuccessStrategyStatus,
+			Reason:         conciergeconfigv1alpha1.DisabledStrategyReason,
+			Message:        "skipped",
+			LastUpdateTime: metav1.NewTime(c.clock.Now()),
+		})
+	}
+
 	// List kube-controller-manager Pods in the kube-system namespace by label.
 	controllerManagerPods, err := c.kubeSystemPods.Lister().Pods(ControllerManagerNamespace).List(controllerManagerLabels)
 	if err != nil {
